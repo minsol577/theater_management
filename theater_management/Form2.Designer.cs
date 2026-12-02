@@ -28,6 +28,7 @@
         /// </summary>
         private void InitializeComponent()
         {
+            this.components = new System.ComponentModel.Container();
             this.groupBox1 = new System.Windows.Forms.GroupBox();
             this.btnReset = new System.Windows.Forms.Button();
             this.btnFind = new System.Windows.Forms.Button();
@@ -53,6 +54,11 @@
             this.groupBox6 = new System.Windows.Forms.GroupBox();
             this.lblVipCount = new System.Windows.Forms.Label();
             this.dataGridView3 = new System.Windows.Forms.DataGridView();
+            this.ctxScheduleMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
+            this.menuReserveSelected = new System.Windows.Forms.ToolStripMenuItem();
+            this.menuOpenMovieAdmin = new System.Windows.Forms.ToolStripMenuItem();
+            this.ctxReserveMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
+            this.menuCancelSelected = new System.Windows.Forms.ToolStripMenuItem();
             this.groupBox1.SuspendLayout();
             this.groupBox2.SuspendLayout();
             this.groupBox3.SuspendLayout();
@@ -62,6 +68,8 @@
             ((System.ComponentModel.ISupportInitialize)(this.dataGridView2)).BeginInit();
             this.groupBox6.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dataGridView3)).BeginInit();
+            this.ctxScheduleMenu.SuspendLayout();
+            this.ctxReserveMenu.SuspendLayout();
             this.SuspendLayout();
             // 
             // groupBox1
@@ -257,12 +265,16 @@
             // 
             this.dataGridView1.AllowUserToAddRows = false;
             this.dataGridView1.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            this.dataGridView1.ContextMenuStrip = this.ctxScheduleMenu;
             this.dataGridView1.Location = new System.Drawing.Point(14, 58);
             this.dataGridView1.Name = "dataGridView1";
+            this.dataGridView1.ReadOnly = true;
             this.dataGridView1.RowHeadersWidth = 82;
             this.dataGridView1.RowTemplate.Height = 37;
+            this.dataGridView1.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
             this.dataGridView1.Size = new System.Drawing.Size(1029, 428);
             this.dataGridView1.TabIndex = 0;
+            this.dataGridView1.CellMouseDown += new System.Windows.Forms.DataGridViewCellMouseEventHandler(this.dataGridView_CellMouseDown);
             // 
             // groupBox5
             // 
@@ -289,12 +301,16 @@
             // 
             this.dataGridView2.AllowUserToAddRows = false;
             this.dataGridView2.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            this.dataGridView2.ContextMenuStrip = this.ctxReserveMenu;
             this.dataGridView2.Location = new System.Drawing.Point(16, 49);
             this.dataGridView2.Name = "dataGridView2";
+            this.dataGridView2.ReadOnly = true;
             this.dataGridView2.RowHeadersWidth = 82;
             this.dataGridView2.RowTemplate.Height = 37;
+            this.dataGridView2.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
             this.dataGridView2.Size = new System.Drawing.Size(536, 273);
             this.dataGridView2.TabIndex = 0;
+            this.dataGridView2.CellMouseDown += new System.Windows.Forms.DataGridViewCellMouseEventHandler(this.dataGridView_CellMouseDown);
             // 
             // groupBox6
             // 
@@ -328,10 +344,48 @@
             this.dataGridView3.Size = new System.Drawing.Size(536, 276);
             this.dataGridView3.TabIndex = 0;
             // 
+            // ctxScheduleMenu
+            // 
+            this.ctxScheduleMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.menuReserveSelected,
+            this.menuOpenMovieAdmin});
+            this.ctxScheduleMenu.Name = "ctxScheduleMenu";
+            this.ctxScheduleMenu.Size = new System.Drawing.Size(210, 56);
+            // 
+            // menuReserveSelected
+            // 
+            this.menuReserveSelected.Name = "menuReserveSelected";
+            this.menuReserveSelected.Size = new System.Drawing.Size(209, 26);
+            this.menuReserveSelected.Text = "선택 스케줄 예매 진행";
+            this.menuReserveSelected.Click += new System.EventHandler(this.menuReserveSelected_Click);
+            // 
+            // menuOpenMovieAdmin
+            // 
+            this.menuOpenMovieAdmin.Name = "menuOpenMovieAdmin";
+            this.menuOpenMovieAdmin.Size = new System.Drawing.Size(209, 26);
+            this.menuOpenMovieAdmin.Text = "영화/상영 관리 열기";
+            this.menuOpenMovieAdmin.Click += new System.EventHandler(this.menuOpenMovieAdmin_Click);
+            // 
+            // ctxReserveMenu
+            // 
+            this.ctxReserveMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.menuCancelSelected});
+            this.ctxReserveMenu.Name = "ctxReserveMenu";
+            this.ctxReserveMenu.Size = new System.Drawing.Size(180, 32);
+            // 
+            // menuCancelSelected
+            // 
+            this.menuCancelSelected.Name = "menuCancelSelected";
+            this.menuCancelSelected.Size = new System.Drawing.Size(179, 26);
+            this.menuCancelSelected.Text = "선택 예매 취소";
+            this.menuCancelSelected.Click += new System.EventHandler(this.menuCancelSelected_Click);
+            // 
             // Form2
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(13F, 24F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+            this.AutoSize = true;
+            this.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
             this.ClientSize = new System.Drawing.Size(1739, 883);
             this.Controls.Add(this.groupBox6);
             this.Controls.Add(this.groupBox5);
@@ -339,6 +393,7 @@
             this.Controls.Add(this.groupBox3);
             this.Controls.Add(this.groupBox2);
             this.Controls.Add(this.groupBox1);
+            this.MaximizeBox = false;
             this.Name = "Form2";
             this.Text = "main";
             this.Load += new System.EventHandler(this.Form2_Load);
@@ -356,6 +411,8 @@
             this.groupBox6.ResumeLayout(false);
             this.groupBox6.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dataGridView3)).EndInit();
+            this.ctxScheduleMenu.ResumeLayout(false);
+            this.ctxReserveMenu.ResumeLayout(false);
             this.ResumeLayout(false);
 
         }
@@ -387,5 +444,10 @@
         private System.Windows.Forms.Label lblScheduleCount;
         private System.Windows.Forms.Label lblReserveCount;
         private System.Windows.Forms.Label lblVipCount;
+        private System.Windows.Forms.ContextMenuStrip ctxScheduleMenu;
+        private System.Windows.Forms.ToolStripMenuItem menuReserveSelected;
+        private System.Windows.Forms.ToolStripMenuItem menuOpenMovieAdmin;
+        private System.Windows.Forms.ContextMenuStrip ctxReserveMenu;
+        private System.Windows.Forms.ToolStripMenuItem menuCancelSelected;
     }
 }
