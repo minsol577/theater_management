@@ -1,8 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
+using Oracle.DataAccess.Client;
 
 namespace theater_management
 {
@@ -134,21 +136,29 @@ namespace theater_management
 
         private void btnMovieAdd_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtMovieId.Text) ||
+            if (!int.TryParse(txtMovieId.Text.Trim(), out int movieId) ||
                 string.IsNullOrWhiteSpace(txtMovieName.Text) ||
                 string.IsNullOrWhiteSpace(txtGenre.Text) ||
                 !int.TryParse(txtRunningTime.Text.Trim(), out int runTime))
             {
-                MessageBox.Show("필수 항목(영화ID, 영화제목, 장르, 상영시간 숫자)을 정확히 입력하세요.");
+                MessageBox.Show("필수 항목(영화ID 숫자, 영화제목, 장르, 상영시간 숫자)을 정확히 입력하세요.");
                 return;
             }
 
-            string relDateStr = dtpReleaseDate.Value.ToString("yyyy-MM-dd");
-            string sql = $@"
+            string sql = @"
                 INSERT INTO movie (movie_id, movie_name, genre, running_time, age_rating, release_date, director)
-                VALUES ({txtMovieId.Text.Trim()}, '{txtMovieName.Text.Trim()}', '{txtGenre.Text.Trim()}', {runTime}, '{cmbAgeRating.Text}', TO_DATE('{relDateStr}', 'YYYY-MM-DD'), '{txtDirector.Text.Trim()}')";
+                VALUES (:movieId, :movieName, :genre, :runTime, :ageRating, TO_DATE(:relDate, 'YYYY-MM-DD'), :director)";
 
-            if (db.DB_Execute(sql) > 0)
+            int res = db.DB_Execute(sql,
+                DBClass.Param("movieId", movieId),
+                DBClass.Param("movieName", txtMovieName.Text.Trim()),
+                DBClass.Param("genre", txtGenre.Text.Trim()),
+                DBClass.Param("runTime", runTime),
+                DBClass.Param("ageRating", cmbAgeRating.Text),
+                DBClass.Param("relDate", dtpReleaseDate.Value.ToString("yyyy-MM-dd")),
+                DBClass.Param("director", txtDirector.Text.Trim()));
+
+            if (res > 0)
             {
                 MessageBox.Show("영화가 등록되었습니다.");
                 ClearMovieInputs();
@@ -158,24 +168,32 @@ namespace theater_management
 
         private void btnMovieUpdate_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtMovieId.Text) || !int.TryParse(txtRunningTime.Text.Trim(), out int runTime))
+            if (!int.TryParse(txtMovieId.Text.Trim(), out int movieId) || !int.TryParse(txtRunningTime.Text.Trim(), out int runTime))
             {
                 MessageBox.Show("수정할 영화를 선택하고 상영시간을 숫자로 입력하세요.");
                 return;
             }
 
-            string relDateStr = dtpReleaseDate.Value.ToString("yyyy-MM-dd");
-            string sql = $@"
+            string sql = @"
                 UPDATE movie
-                SET movie_name = '{txtMovieName.Text.Trim()}',
-                    genre = '{txtGenre.Text.Trim()}',
-                    running_time = {runTime},
-                    age_rating = '{cmbAgeRating.Text}',
-                    release_date = TO_DATE('{relDateStr}', 'YYYY-MM-DD'),
-                    director = '{txtDirector.Text.Trim()}'
-                WHERE movie_id = {txtMovieId.Text.Trim()}";
+                SET movie_name = :movieName,
+                    genre = :genre,
+                    running_time = :runTime,
+                    age_rating = :ageRating,
+                    release_date = TO_DATE(:relDate, 'YYYY-MM-DD'),
+                    director = :director
+                WHERE movie_id = :movieId";
 
-            if (db.DB_Execute(sql) > 0)
+            int res = db.DB_Execute(sql,
+                DBClass.Param("movieName", txtMovieName.Text.Trim()),
+                DBClass.Param("genre", txtGenre.Text.Trim()),
+                DBClass.Param("runTime", runTime),
+                DBClass.Param("ageRating", cmbAgeRating.Text),
+                DBClass.Param("relDate", dtpReleaseDate.Value.ToString("yyyy-MM-dd")),
+                DBClass.Param("director", txtDirector.Text.Trim()),
+                DBClass.Param("movieId", movieId));
+
+            if (res > 0)
             {
                 MessageBox.Show("영화 정보가 수정되었습니다.");
                 ClearMovieInputs();
@@ -186,7 +204,7 @@ namespace theater_management
 
         private void btnMovieDelete_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtMovieId.Text))
+            if (!int.TryParse(txtMovieId.Text.Trim(), out int movieId))
             {
                 MessageBox.Show("삭제할 영화를 선택하세요.");
                 return;
@@ -194,8 +212,8 @@ namespace theater_management
 
             if (MessageBox.Show("선택한 영화를 삭제하시겠습니까?", "삭제 확인", MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
-                string sql = $"DELETE FROM movie WHERE movie_id = {txtMovieId.Text.Trim()}";
-                if (db.DB_Execute(sql) > 0)
+                string sql = "DELETE FROM movie WHERE movie_id = :movieId";
+                if (db.DB_Execute(sql, DBClass.Param("movieId", movieId)) > 0)
                 {
                     MessageBox.Show("영화가 삭제되었습니다.");
                     ClearMovieInputs();
@@ -285,7 +303,19 @@ namespace theater_management
 
             string prevDateStr = screeningDate.AddDays(-1).ToString("yyyy-MM-dd");
             string nextDateStr = screeningDate.AddDays(1).ToString("yyyy-MM-dd");
-            string excludeClause = excludeScheduleId.HasValue ? $" AND s.schedule_id <> {excludeScheduleId.Value}" : "";
+            var parameters = new List<OracleParameter>
+            {
+                DBClass.Param("theaterId", theaterId),
+                DBClass.Param("prevDate", prevDateStr),
+                DBClass.Param("nextDate", nextDateStr)
+            };
+
+            string excludeClause = "";
+            if (excludeScheduleId.HasValue)
+            {
+                excludeClause = " AND s.schedule_id <> :excludeId";
+                parameters.Add(DBClass.Param("excludeId", excludeScheduleId.Value));
+            }
 
             string sql = $@"
                 SELECT s.schedule_id,
@@ -296,11 +326,11 @@ namespace theater_management
                        s.end_time
                 FROM screening_schedule s
                 JOIN movie m ON s.movie_id = m.movie_id
-                WHERE s.theater_id = {theaterId}
-                  AND TRUNC(s.screening_date) BETWEEN TO_DATE('{prevDateStr}', 'YYYY-MM-DD') AND TO_DATE('{nextDateStr}', 'YYYY-MM-DD')
+                WHERE s.theater_id = :theaterId
+                  AND TRUNC(s.screening_date) BETWEEN TO_DATE(:prevDate, 'YYYY-MM-DD') AND TO_DATE(:nextDate, 'YYYY-MM-DD')
                   {excludeClause}";
 
-            DataSet ds = db.DB_Select(sql, "conflict");
+            DataSet ds = db.DB_Select(sql, "conflict", parameters.ToArray());
             if (!ds.Tables.Contains("conflict"))
             {
                 errorMessage = "기존 상영 스케줄 중복 여부를 확인하지 못했습니다.";
@@ -368,16 +398,26 @@ namespace theater_management
                 return;
             }
 
-            string adminVal = cmbAdmin.SelectedValue != null ? cmbAdmin.SelectedValue.ToString() : "NULL";
+            object adminVal = cmbAdmin.SelectedValue != null ? cmbAdmin.SelectedValue : DBNull.Value;
             string sDateStr = dtpScreeningDate.Value.ToString("yyyy-MM-dd");
             string startStr = $"{start.Hours:D2}:{start.Minutes:D2}";
             string endStr = $"{end.Hours:D2}:{end.Minutes:D2}";
 
-            string sql = $@"
+            string sql = @"
                 INSERT INTO screening_schedule (schedule_id, movie_id, theater_id, admin_id, screening_date, screening_round, start_time, end_time)
-                VALUES ({scheduleId}, {cmbMovie.SelectedValue}, {theaterId}, {adminVal}, TO_DATE('{sDateStr}', 'YYYY-MM-DD'), {round}, '{startStr}', '{endStr}')";
+                VALUES (:scheduleId, :movieId, :theaterId, :adminId, TO_DATE(:sDate, 'YYYY-MM-DD'), :round, :startTime, :endTime)";
 
-            if (db.DB_Execute(sql) > 0)
+            int res = db.DB_Execute(sql,
+                DBClass.Param("scheduleId", scheduleId),
+                DBClass.Param("movieId", Convert.ToInt32(cmbMovie.SelectedValue)),
+                DBClass.Param("theaterId", theaterId),
+                DBClass.Param("adminId", adminVal),
+                DBClass.Param("sDate", sDateStr),
+                DBClass.Param("round", round),
+                DBClass.Param("startTime", startStr),
+                DBClass.Param("endTime", endStr));
+
+            if (res > 0)
             {
                 MessageBox.Show("상영 스케줄이 등록되었습니다.");
                 ClearScheduleInputs();
@@ -411,23 +451,33 @@ namespace theater_management
                 return;
             }
 
-            string adminVal = cmbAdmin.SelectedValue != null ? cmbAdmin.SelectedValue.ToString() : "NULL";
+            object adminVal = cmbAdmin.SelectedValue != null ? cmbAdmin.SelectedValue : DBNull.Value;
             string sDateStr = dtpScreeningDate.Value.ToString("yyyy-MM-dd");
             string startStr = $"{start.Hours:D2}:{start.Minutes:D2}";
             string endStr = $"{end.Hours:D2}:{end.Minutes:D2}";
 
-            string sql = $@"
+            string sql = @"
                 UPDATE screening_schedule
-                SET movie_id = {cmbMovie.SelectedValue},
-                    theater_id = {theaterId},
-                    admin_id = {adminVal},
-                    screening_date = TO_DATE('{sDateStr}', 'YYYY-MM-DD'),
-                    screening_round = {round},
-                    start_time = '{startStr}',
-                    end_time = '{endStr}'
-                WHERE schedule_id = {scheduleId}";
+                SET movie_id = :movieId,
+                    theater_id = :theaterId,
+                    admin_id = :adminId,
+                    screening_date = TO_DATE(:sDate, 'YYYY-MM-DD'),
+                    screening_round = :round,
+                    start_time = :startTime,
+                    end_time = :endTime
+                WHERE schedule_id = :scheduleId";
 
-            if (db.DB_Execute(sql) > 0)
+            int res = db.DB_Execute(sql,
+                DBClass.Param("movieId", Convert.ToInt32(cmbMovie.SelectedValue)),
+                DBClass.Param("theaterId", theaterId),
+                DBClass.Param("adminId", adminVal),
+                DBClass.Param("sDate", sDateStr),
+                DBClass.Param("round", round),
+                DBClass.Param("startTime", startStr),
+                DBClass.Param("endTime", endStr),
+                DBClass.Param("scheduleId", scheduleId));
+
+            if (res > 0)
             {
                 MessageBox.Show("상영 스케줄이 수정되었습니다.");
                 ClearScheduleInputs();
@@ -437,7 +487,7 @@ namespace theater_management
 
         private void btnSchedDelete_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtScheduleId.Text))
+            if (!int.TryParse(txtScheduleId.Text.Trim(), out int scheduleId))
             {
                 MessageBox.Show("삭제할 스케줄을 선택하세요.");
                 return;
@@ -445,8 +495,8 @@ namespace theater_management
 
             if (MessageBox.Show("선택한 상영 스케줄을 삭제하시겠습니까?", "삭제 확인", MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
-                string sql = $"DELETE FROM screening_schedule WHERE schedule_id = {txtScheduleId.Text.Trim()}";
-                if (db.DB_Execute(sql) > 0)
+                string sql = "DELETE FROM screening_schedule WHERE schedule_id = :scheduleId";
+                if (db.DB_Execute(sql, DBClass.Param("scheduleId", scheduleId)) > 0)
                 {
                     MessageBox.Show("상영 스케줄이 삭제되었습니다.");
                     ClearScheduleInputs();

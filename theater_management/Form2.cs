@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Oracle.DataAccess.Client;
 
 namespace theater_management
 {
@@ -55,12 +56,14 @@ namespace theater_management
                 JOIN theater t ON s.theater_id = t.theater_id
                 WHERE 1=1 ";
 
+            var parameters = new List<OracleParameter>();
             if (!string.IsNullOrWhiteSpace(keyword))
             {
                 if (rdoMovieName.Checked)
-                    sql += $" AND m.movie_name LIKE '%{keyword}%' ";
+                    sql += " AND m.movie_name LIKE :keyword ";
                 else
-                    sql += $" AND t.theater_name LIKE '%{keyword}%' ";
+                    sql += " AND t.theater_name LIKE :keyword ";
+                parameters.Add(DBClass.Param("keyword", $"%{keyword}%"));
             }
 
             if (sortBy == "TIME") sql += " ORDER BY s.start_time ASC";
@@ -68,7 +71,7 @@ namespace theater_management
             else if (sortBy == "THEATER") sql += " ORDER BY t.theater_id ASC";
             else sql += " ORDER BY s.schedule_id ASC";
 
-            DataSet ds = db.DB_Select(sql, "schedule");
+            DataSet ds = db.DB_Select(sql, "schedule", parameters.ToArray());
             if (ds.Tables.Contains("schedule"))
             {
                 dataGridView1.DataSource = ds.Tables["schedule"];
@@ -140,60 +143,132 @@ namespace theater_management
         private void btnReserveOrCancel_Click(object sender, EventArgs e)
         {
             string inputId = txtFind2.Text.Trim();
-            if (string.IsNullOrEmpty(inputId))
+            if (!int.TryParse(inputId, out int targetId))
             {
-                MessageBox.Show("스케줄번호(예매 시) 또는 예매번호(취소 시)를 입력하세요.");
+                MessageBox.Show("스케줄번호(예매 시) 또는 예매번호(취소 시)를 숫자로 입력하세요.");
                 return;
             }
 
             if (rdoReserve.Checked)
             {
-                using (Form6 popup = new Form6(int.Parse(inputId)))
-                {
-                    if (popup.ShowDialog() == DialogResult.OK)
-                    {
-                        LoadScheduleList("", "");
-                        LoadReservationList();
-                        LoadVipCustomerList();
-                    }
-                }
+                OpenReservationPopup(targetId);
             }
             else
             {
-                // 예매 취소 처리
-                // 1) 예매 정보 조회 (고객ID, 결제금액)
-                string sqlInfo = $"SELECT customer_id, total_payment FROM reservation WHERE reservation_id = {inputId}";
-                DataSet dsInfo = db.DB_Select(sqlInfo, "res");
-                if (!dsInfo.Tables.Contains("res") || dsInfo.Tables["res"].Rows.Count == 0)
-                {
-                    MessageBox.Show("해당 예매번호를 찾을 수 없습니다.");
-                    return;
-                }
-                DataRow resRow = dsInfo.Tables["res"].Rows[0];
-                int custId    = Convert.ToInt32(resRow["customer_id"]);
-                int earnedPt  = (int)(Convert.ToInt32(resRow["total_payment"]) * 0.05);
+                CancelReservation(targetId);
+            }
+        }
 
-                // 2) 트랜잭션: 예매 상태 취소 + 적립 포인트 차감 + 등급 재산정
-                var sqls = new System.Collections.Generic.List<string>
+        private void OpenReservationPopup(int scheduleId)
+        {
+            using (Form6 popup = new Form6(scheduleId))
+            {
+                if (popup.ShowDialog() == DialogResult.OK)
                 {
-                    $"UPDATE reservation SET reservation_status = '취소' WHERE reservation_id = {inputId}",
-                    $@"UPDATE customer
-                       SET point = GREATEST(0, point - {earnedPt}),
-                           vip_grade = CASE
-                               WHEN GREATEST(0, point - {earnedPt}) >= 3000 THEN 'VIP'
-                               WHEN GREATEST(0, point - {earnedPt}) >= 2000 THEN 'GOLD'
-                               WHEN GREATEST(0, point - {earnedPt}) >= 1000 THEN 'SILVER'
-                               ELSE '일반'
-                           END
-                       WHERE customer_id = {custId}"
-                };
-
-                if (db.DB_ExecuteTransaction(sqls))
-                {
-                    MessageBox.Show($"예매가 취소되었습니다. (차감 포인트: {earnedPt}P)");
                     LoadScheduleList("", "");
                     LoadReservationList();
                     LoadVipCustomerList();
+                }
+            }
+        }
+
+        private void CancelReservation(int reservationId)
+        {
+            // 1) 예매 정보 및 현재 상태 조회 (파라미터 활용 + 중복 취소 방지)
+            string sqlInfo = "SELECT customer_id, total_payment, reservation_status FROM reservation WHERE reservation_id = :resId";
+            DataSet dsInfo = db.DB_Select(sqlInfo, "res", DBClass.Param("resId", reservationId));
+            if (!dsInfo.Tables.Contains("res") || dsInfo.Tables["res"].Rows.Count == 0)
+            {
+                MessageBox.Show("해당 예매번호를 찾을 수 없습니다.");
+                return;
+            }
+
+            DataRow resRow = dsInfo.Tables["res"].Rows[0];
+            if (resRow["reservation_status"].ToString() == "취소")
+            {
+                MessageBox.Show("이미 취소된 예매입니다.");
+                return;
+            }
+
+            int custId = Convert.ToInt32(resRow["customer_id"]);
+            int earnedPt = (int)(Convert.ToInt32(resRow["total_payment"]) * 0.05);
+
+            // 2) 트랜잭션: 예매 상태 취소 + 적립 포인트 차감 + 등급 재산정
+            var commands = new List<SqlCommandItem>
+            {
+                new SqlCommandItem(
+                    "UPDATE reservation SET reservation_status = '취소' WHERE reservation_id = :resId",
+                    DBClass.Param("resId", reservationId)
+                ),
+                new SqlCommandItem(
+                    @"UPDATE customer
+                      SET point = GREATEST(0, point - :earnedPt),
+                          vip_grade = CASE
+                              WHEN GREATEST(0, point - :earnedPt) >= 3000 THEN 'VIP'
+                              WHEN GREATEST(0, point - :earnedPt) >= 2000 THEN 'GOLD'
+                              WHEN GREATEST(0, point - :earnedPt) >= 1000 THEN 'SILVER'
+                              ELSE '일반'
+                          END
+                      WHERE customer_id = :custId",
+                    DBClass.Param("earnedPt", earnedPt),
+                    DBClass.Param("custId", custId)
+                )
+            };
+
+            if (db.DB_ExecuteTransaction(commands))
+            {
+                MessageBox.Show($"예매가 취소되었습니다. (차감 포인트: {earnedPt}P)");
+                LoadScheduleList("", "");
+                LoadReservationList();
+                LoadVipCustomerList();
+            }
+        }
+
+        // 그리드 우클릭 시 해당 행 자동 선택
+        private void dataGridView_CellMouseDown(object sender, DataGridViewCellMouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right && e.RowIndex >= 0 && sender is DataGridView dgv)
+            {
+                dgv.ClearSelection();
+                dgv.Rows[e.RowIndex].Selected = true;
+                dgv.CurrentCell = dgv.Rows[e.RowIndex].Cells[0];
+            }
+        }
+
+        // 단축 메뉴: 선택 스케줄 예매 진행 (다중 폼 정보 전달 - ADOForm ver7)
+        private void menuReserveSelected_Click(object sender, EventArgs e)
+        {
+            if (dataGridView1.CurrentRow == null) return;
+            if (int.TryParse(dataGridView1.CurrentRow.Cells["스케줄번호"].Value?.ToString(), out int scheduleId))
+            {
+                OpenReservationPopup(scheduleId);
+            }
+        }
+
+        // 단축 메뉴: 영화/상영 관리 열기
+        private void menuOpenMovieAdmin_Click(object sender, EventArgs e)
+        {
+            Form3 movieForm = Application.OpenForms.OfType<Form3>().FirstOrDefault();
+            if (movieForm == null || movieForm.IsDisposed)
+            {
+                movieForm = new Form3 { MdiParent = this.MdiParent };
+                movieForm.Show();
+            }
+            else
+            {
+                movieForm.Activate();
+            }
+        }
+
+        // 단축 메뉴: 선택 예매 취소
+        private void menuCancelSelected_Click(object sender, EventArgs e)
+        {
+            if (dataGridView2.CurrentRow == null) return;
+            if (int.TryParse(dataGridView2.CurrentRow.Cells["예매번호"].Value?.ToString(), out int resId))
+            {
+                if (MessageBox.Show($"예매번호 {resId}번을 취소하시겠습니까?", "예매 취소 확인", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                {
+                    CancelReservation(resId);
                 }
             }
         }

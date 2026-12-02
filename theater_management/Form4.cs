@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 using System.Windows.Forms;
+using Oracle.DataAccess.Client;
 
 namespace theater_management
 {
@@ -34,15 +36,22 @@ namespace theater_management
                 FROM customer
                 WHERE 1=1 ";
 
+            var parameters = new List<OracleParameter>();
             if (!string.IsNullOrWhiteSpace(nameKeyword))
-                sql += $" AND customer_name LIKE '%{nameKeyword}%' ";
+            {
+                sql += " AND customer_name LIKE :nameKeyword ";
+                parameters.Add(DBClass.Param("nameKeyword", $"%{nameKeyword}%"));
+            }
 
             if (!string.IsNullOrEmpty(gradeFilter) && gradeFilter != "전체")
-                sql += $" AND vip_grade = '{gradeFilter}' ";
+            {
+                sql += " AND vip_grade = :gradeFilter ";
+                parameters.Add(DBClass.Param("gradeFilter", gradeFilter));
+            }
 
             sql += " ORDER BY point DESC, customer_id ASC";
 
-            DataSet ds = db.DB_Select(sql, "customer");
+            DataSet ds = db.DB_Select(sql, "customer", parameters.ToArray());
             if (ds.Tables.Contains("customer"))
             {
                 dgvCustomer.DataSource = ds.Tables["customer"];
@@ -52,17 +61,19 @@ namespace theater_management
 
         private void LoadCustomerHistory(string customerId)
         {
-            string sql = $@"
+            if (!int.TryParse(customerId, out int custId)) return;
+
+            string sql = @"
                 SELECT h.history_id AS 이력ID,
                        m.movie_name AS 관람영화,
                        TO_CHAR(h.viewing_date, 'YYYY-MM-DD') AS 관람일,
                        h.accumulated_payment AS 결제금액
                 FROM customer_history h
                 JOIN movie m ON h.movie_id = m.movie_id
-                WHERE h.customer_id = {customerId}
+                WHERE h.customer_id = :custId
                 ORDER BY h.viewing_date DESC";
 
-            DataSet ds = db.DB_Select(sql, "history");
+            DataSet ds = db.DB_Select(sql, "history", DBClass.Param("custId", custId));
             if (ds.Tables.Contains("history"))
             {
                 dgvHistory.DataSource = ds.Tables["history"];
@@ -113,22 +124,30 @@ namespace theater_management
 
         private void btnAdd_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtCustId.Text) ||
+            if (!int.TryParse(txtCustId.Text.Trim(), out int custId) ||
                 string.IsNullOrWhiteSpace(txtPassword.Text) ||
                 string.IsNullOrWhiteSpace(txtCustName.Text))
             {
-                MessageBox.Show("필수 항목(고객 ID, 비밀번호, 고객명)을 입력하세요.");
+                MessageBox.Show("필수 항목(고객 ID 숫자, 비밀번호, 고객명)을 입력하세요.");
                 return;
             }
 
             if (!int.TryParse(txtPoint.Text.Trim(), out int point)) point = 0;
-            string birthStr = dtpBirthDate.Value.ToString("yyyy-MM-dd");
 
-            string sql = $@"
+            string sql = @"
                 INSERT INTO customer (customer_id, password, customer_name, phone, birth_date, point, vip_grade)
-                VALUES ({txtCustId.Text.Trim()}, '{txtPassword.Text.Trim()}', '{txtCustName.Text.Trim()}', '{txtPhone.Text.Trim()}', TO_DATE('{birthStr}', 'YYYY-MM-DD'), {point}, '{cmbVipGrade.Text}')";
+                VALUES (:custId, :pwd, :custName, :phone, TO_DATE(:birthDate, 'YYYY-MM-DD'), :point, :vipGrade)";
 
-            if (db.DB_Execute(sql) > 0)
+            int res = db.DB_Execute(sql,
+                DBClass.Param("custId", custId),
+                DBClass.Param("pwd", txtPassword.Text.Trim()),
+                DBClass.Param("custName", txtCustName.Text.Trim()),
+                DBClass.Param("phone", txtPhone.Text.Trim()),
+                DBClass.Param("birthDate", dtpBirthDate.Value.ToString("yyyy-MM-dd")),
+                DBClass.Param("point", point),
+                DBClass.Param("vipGrade", cmbVipGrade.Text));
+
+            if (res > 0)
             {
                 MessageBox.Show("신규 고객이 등록되었습니다.");
                 ClearInputs();
@@ -138,7 +157,7 @@ namespace theater_management
 
         private void btnUpdate_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtCustId.Text) || string.IsNullOrWhiteSpace(txtPassword.Text))
+            if (!int.TryParse(txtCustId.Text.Trim(), out int custId) || string.IsNullOrWhiteSpace(txtPassword.Text))
             {
                 MessageBox.Show("수정할 고객을 선택하고 비밀번호를 입력하세요.");
                 return;
@@ -150,18 +169,26 @@ namespace theater_management
                 return;
             }
 
-            string birthStr = dtpBirthDate.Value.ToString("yyyy-MM-dd");
-            string sql = $@"
+            string sql = @"
                 UPDATE customer
-                SET password = '{txtPassword.Text.Trim()}',
-                    customer_name = '{txtCustName.Text.Trim()}',
-                    phone = '{txtPhone.Text.Trim()}',
-                    birth_date = TO_DATE('{birthStr}', 'YYYY-MM-DD'),
-                    vip_grade = '{cmbVipGrade.Text}',
-                    point = {point}
-                WHERE customer_id = {txtCustId.Text.Trim()}";
+                SET password = :pwd,
+                    customer_name = :custName,
+                    phone = :phone,
+                    birth_date = TO_DATE(:birthDate, 'YYYY-MM-DD'),
+                    vip_grade = :vipGrade,
+                    point = :point
+                WHERE customer_id = :custId";
 
-            if (db.DB_Execute(sql) > 0)
+            int res = db.DB_Execute(sql,
+                DBClass.Param("pwd", txtPassword.Text.Trim()),
+                DBClass.Param("custName", txtCustName.Text.Trim()),
+                DBClass.Param("phone", txtPhone.Text.Trim()),
+                DBClass.Param("birthDate", dtpBirthDate.Value.ToString("yyyy-MM-dd")),
+                DBClass.Param("vipGrade", cmbVipGrade.Text),
+                DBClass.Param("point", point),
+                DBClass.Param("custId", custId));
+
+            if (res > 0)
             {
                 MessageBox.Show("고객 정보가 수정되었습니다.");
                 ClearInputs();
@@ -171,7 +198,7 @@ namespace theater_management
 
         private void btnDelete_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtCustId.Text))
+            if (!int.TryParse(txtCustId.Text.Trim(), out int custId))
             {
                 MessageBox.Show("삭제할 고객을 선택하세요.");
                 return;
@@ -179,8 +206,8 @@ namespace theater_management
 
             if (MessageBox.Show("선택한 고객 정보를 삭제하시겠습니까?", "삭제 확인", MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
-                string sql = $"DELETE FROM customer WHERE customer_id = {txtCustId.Text.Trim()}";
-                if (db.DB_Execute(sql) > 0)
+                string sql = "DELETE FROM customer WHERE customer_id = :custId";
+                if (db.DB_Execute(sql, DBClass.Param("custId", custId)) > 0)
                 {
                     MessageBox.Show("고객 정보가 삭제되었습니다.");
                     ClearInputs();
@@ -215,9 +242,12 @@ namespace theater_management
             }
 
             string newGrade = CalculateGrade(newPoint);
-            string sql = $"UPDATE customer SET point = {newPoint}, vip_grade = '{newGrade}' WHERE customer_id = {txtCustId.Text.Trim()}";
+            string sql = "UPDATE customer SET point = :newPoint, vip_grade = :newGrade WHERE customer_id = :custId";
 
-            if (db.DB_Execute(sql) > 0)
+            if (db.DB_Execute(sql,
+                DBClass.Param("newPoint", newPoint),
+                DBClass.Param("newGrade", newGrade),
+                DBClass.Param("custId", int.Parse(txtCustId.Text.Trim()))) > 0)
             {
                 txtPoint.Text = newPoint.ToString();
                 cmbVipGrade.Text = newGrade;

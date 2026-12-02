@@ -7,6 +7,18 @@ using Oracle.DataAccess.Client;
 
 namespace theater_management
 {
+    public class SqlCommandItem
+    {
+        public string Sql { get; }
+        public OracleParameter[] Parameters { get; }
+
+        public SqlCommandItem(string sql, params OracleParameter[] parameters)
+        {
+            Sql = sql;
+            Parameters = parameters;
+        }
+    }
+
     public partial class DBClass
     {
         // App.config의 connectionStrings에서 연결 문자열을 읽어옵니다
@@ -43,15 +55,42 @@ namespace theater_management
             catch { }
         }
 
-        // SELECT 조회 결과를 DataSet으로 반환
+        // OracleParameter 생성 헬퍼
+        public static OracleParameter Param(string name, object value)
+        {
+            return new OracleParameter(name, value ?? DBNull.Value);
+        }
+
+        private OracleCommand CreateCommand(string sql, OracleParameter[] parameters)
+        {
+            OracleCommand cmd = new OracleCommand(sql, Con);
+            cmd.BindByName = true;
+            if (parameters != null && parameters.Length > 0)
+                cmd.Parameters.AddRange(parameters);
+            return cmd;
+        }
+
+        // SELECT 조회 결과를 DataSet으로 반환 (기본)
         public DataSet DB_Select(string sql, string tableName)
+        {
+            return DB_Select(sql, tableName, null);
+        }
+
+        // SELECT 조회 결과를 DataSet으로 반환 (매개변수 활용 - ADOForm ver6)
+        public DataSet DB_Select(string sql, string tableName, params OracleParameter[] parameters)
         {
             DS = new DataSet();
             try
             {
                 DB_Open();
-                DA = new OracleDataAdapter(sql, Con);
-                DA.Fill(DS, tableName);
+                if (Con == null || Con.State != ConnectionState.Open)
+                    return DS;
+
+                using (OracleCommand cmd = CreateCommand(sql, parameters))
+                {
+                    DA = new OracleDataAdapter(cmd);
+                    DA.Fill(DS, tableName);
+                }
             }
             catch (Exception ex)
             {
@@ -60,15 +99,45 @@ namespace theater_management
             return DS;
         }
 
-        // INSERT, UPDATE, DELETE 단일 실행
+        // 연결형 OracleDataReader 반환 (ADOForm ver5, ver7, ver8)
+        public OracleDataReader DB_ExecuteReader(string sql, params OracleParameter[] parameters)
+        {
+            try
+            {
+                DB_Open();
+                if (Con == null || Con.State != ConnectionState.Open)
+                    return null;
+
+                DCom = CreateCommand(sql, parameters);
+                return DCom.ExecuteReader();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("조회 오류: " + ex.Message);
+                return null;
+            }
+        }
+
+        // INSERT, UPDATE, DELETE 단일 실행 (기본)
         public int DB_Execute(string sql)
+        {
+            return DB_Execute(sql, null);
+        }
+
+        // INSERT, UPDATE, DELETE 단일 실행 (매개변수 활용 - ADOForm ver8)
+        public int DB_Execute(string sql, params OracleParameter[] parameters)
         {
             int result = 0;
             try
             {
                 DB_Open();
-                DCom = new OracleCommand(sql, Con);
-                result = DCom.ExecuteNonQuery();
+                if (Con == null || Con.State != ConnectionState.Open)
+                    return 0;
+
+                using (DCom = CreateCommand(sql, parameters))
+                {
+                    result = DCom.ExecuteNonQuery();
+                }
             }
             catch (Exception ex)
             {
@@ -77,8 +146,17 @@ namespace theater_management
             return result;
         }
 
-        // 여러 SQL을 하나의 트랜잭션으로 실행 (중간 실패 시 전체 롤백)
+        // 여러 SQL을 하나의 트랜잭션으로 실행 (기본)
         public bool DB_ExecuteTransaction(List<string> sqlList)
+        {
+            var items = new List<SqlCommandItem>();
+            foreach (string sql in sqlList)
+                items.Add(new SqlCommandItem(sql));
+            return DB_ExecuteTransaction(items);
+        }
+
+        // 여러 SQL을 매개변수와 함께 하나의 트랜잭션으로 실행 (중간 실패 시 전체 롤백)
+        public bool DB_ExecuteTransaction(List<SqlCommandItem> commands)
         {
             DB_Open();
             if (Con == null || Con.State != ConnectionState.Open)
@@ -88,11 +166,13 @@ namespace theater_management
             try
             {
                 tx = Con.BeginTransaction();
-                foreach (string sql in sqlList)
+                foreach (SqlCommandItem item in commands)
                 {
-                    OracleCommand cmd = new OracleCommand(sql, Con);
-                    cmd.Transaction = tx;
-                    cmd.ExecuteNonQuery();
+                    using (OracleCommand cmd = CreateCommand(item.Sql, item.Parameters))
+                    {
+                        cmd.Transaction = tx;
+                        cmd.ExecuteNonQuery();
+                    }
                 }
                 tx.Commit();
                 return true;
